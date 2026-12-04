@@ -1,4 +1,7 @@
 // Loop Crew — app shell, router, sign-in, onboarding, home feed and global actions.
+import './lc-me.js';
+import * as live from './lc-live.js';
+import { createMenu, studioReturn, studioUrl } from './lc-create.js';
 import { $, $$, esc, store, B, state, icon, mark, api, toast, fail, sheet, closeX, avatar, nameLine, prof, postCard, loadComments, composer, reportSheet, needSignIn, money, ago } from './lc-core.js';
 import * as pages from './lc-pages.js';
 import { storyTray, addStory, openStories, noteMine, noteOpen, notifAct } from './lc-extra.js';
@@ -8,7 +11,7 @@ const root = document.getElementById('lc');
 const theme = t => { document.documentElement.dataset.theme = t; store.set('lc-theme', t); };
 
 // ---------- shell ----------
-const NAV = [['home', '', 'Home'], ['explore', '/explore', 'Explore'], ['video', '/videos', 'Videos'], ['shop', '/shop', 'Shop'], ['comm', '/communities', 'Communities'], ['chat', '/messages', 'Messages', 'messages'], ['crew', '/connections', 'Connections'], ['bell', '/notifications', 'Notifications', 'notifications'], ['user', '/me', 'Profile']];
+const NAV = [['home', '', 'Home'], ['explore', '/explore', 'Explore'], ['video', '/videos', 'Videos'], ['shop', '/shop', 'Shop'], ['comm', '/communities', 'Communities'], ['chat', '/messages', 'Messages', 'messages'], ['crew', '/connections', 'Connections'], ['bell', '/notifications', 'Notifications', 'notifications'], ['rooms', '/rooms', 'Loop Rooms'], ['live', '/live', 'Live'], ['game', '/arcade', 'Loop Arcade'], ['user', '/me', 'Profile']];
 function shell() {
   const me = state.me, u = state.unread;
   const nav = NAV.map(([ic, p, l, badge]) => '<a href="' + B + p + '" data-nav="' + p + '">' + icon(ic) + '<span class="lbl">' + l + '</span>' + (badge && u[badge] ? '<i class="dot">' + u[badge] + '</i>' : '') + '</a>').join('');
@@ -17,7 +20,7 @@ function shell() {
     '<a href="' + B + '/saved" data-nav="/saved">' + icon('heart') + '<span class="lbl">Saved / Liked</span></a><a href="' + B + '/settings" data-nav="/settings">' + icon('cog') + '<span class="lbl">Settings</span></a>' + (me.admin ? '<a href="' + B + '/admin" data-nav="/admin">' + icon('shield') + '<span class="lbl">Safety review</span></a>' : '') : '';
   root.innerHTML =
     '<header class="top"><button class="ib" type="button" data-act="drawer" aria-label="Menu" style="display:none" id="menuBtn">' + icon('menu') + '</button>' +
-    '<a class="brand" href="' + B + '" aria-label="Loop Crew home">' + mark() + '<span><b>Loop Crew</b><small>Buy · Love · Grow · Sell</small></span></a>' +
+    '<a class="brand" href="' + B + '" aria-label="Loop Crew home">' + mark() + '<span><b>Loop Crew</b><small>Shop. Create. Learn. Connect.</small></span></a>' +
     '<form class="search" role="search" data-search>' + icon('search') + '<input name="q" type="search" placeholder="Search people, businesses, classes, products, #tags" aria-label="Search Loop Crew" autocomplete="off"></form>' +
     '<div class="top-act">' + (me ? '<button class="ib search-m" type="button" data-act="search-m" aria-label="Search" style="display:none">' + icon('search') + '</button><button class="ib create hide-m" type="button" data-act="compose" aria-label="Create">' + icon('plus') + '</button>' +
       '<a class="ib" href="' + B + '/notifications" aria-label="Notifications">' + icon('bell') + (u.notifications ? '<i class="n">' + u.notifications + '</i>' : '') + '</a>' +
@@ -159,6 +162,12 @@ const ROUTES = [
   [/^\/pro$/, (m) => pages.pro(m), false, true],
   [/^\/settings$/, (m) => pages.settings(m, { theme, refreshMe }), false, true],
   [/^\/admin$/, (m) => pages.admin(m), false, true],
+  [/^\/rooms$/, (m) => live.rooms(m, 'room'), false, true],
+  [/^\/rooms\/([\w-]+)$/, (m, p) => live.room(m, p[1], 'room'), false, true],
+  [/^\/live$/, (m) => live.rooms(m, 'live'), false, true],
+  [/^\/live\/([\w-]+)$/, (m, p) => live.room(m, p[1], 'live'), false, true],
+  [/^\/arcade$/, (m) => import('./lc-arcade.js').then(x => x.arcade(m)), false, true],
+  [/^\/arcade\/([\w-]+)$/, (m, p) => import('./lc-arcade.js').then(x => x.game(m, p[1])), false, true],
   [/^\/(terms|privacy|safety)$/, (m, p) => pages.legal(m, p[1])],
 ];
 let curPath = null;
@@ -169,10 +178,11 @@ async function render() {
   if (!state.me && rel === '') return welcome();
   const hit = ROUTES.find(([re]) => re.test(rel));
   if (!$('#main') || curPath === null) shell();
+  try { state.onLeave?.(); } catch { /* room already closed */ } state.onLeave = null;
   Hub.stopAll(); $$('audio,video').forEach(x => x.pause());
-  curPath = rel; markNav(location.pathname);
+  curPath = rel; markNav(location.pathname); state.ptab = null;
   document.documentElement.dataset.theme = store.get('lc-theme') || 'twilight'; // a profile may show its owner's look while you're on it
-  const main = $('#main'); main.innerHTML = ''; $('#side').classList.remove('drawer');
+  const main = $('#main'); main.innerHTML = ''; main.onclick = null; $('#side').classList.remove('drawer');
   if (!hit) { main.innerHTML = '<div class="card empty">' + icon('explore') + '<b>Page not found</b><a class="btn sm" href="' + B + '">Go home</a></div>'; return; }
   if (hit[3] && !state.me) { main.innerHTML = '<div class="card empty">' + icon('lock') + '<b>Sign in to see this</b><a class="btn sm" href="' + B + '/welcome">Sign in or join</a></div>'; return; }
   $('#rail').style.display = hit[2] ? '' : 'none';
@@ -185,7 +195,11 @@ function go(path, { replace = false } = {}) {
   scrollTo(0, 0); render();
 }
 state.go = go;
-window.addEventListener('popstate', render);
+window.addEventListener('popstate', () => { // back/forward between tabs of the same profile stays in place
+  const pm = /^\/@([a-z0-9_.]{3,30})(?:\/(\w+))?$/.exec(location.pathname.replace(/\/+$/, '').slice(B.length));
+  if (pm && state.ptab && pm[1] === state.ptab.handle && $('#pt')) return state.ptab.load(state.ptab.tabs.includes(pm[2]) ? pm[2] : 'posts');
+  render();
+});
 async function pollBadges() {
   if (!state.me || document.hidden) return;
   const before = JSON.stringify(state.unread); await refreshMe();
@@ -205,11 +219,14 @@ document.addEventListener('click', async e => {
       if (k === 'note-open') return noteOpen(pre); }
   }
   const a = e.target.closest('a[href]');
+  if (a && a.dataset.ptab && state.ptab && !e.metaKey && !e.ctrlKey && !e.shiftKey && e.button === 0) { e.preventDefault(); history.pushState({}, '', a.getAttribute('href')); state.ptab.load(a.dataset.ptab); return; } // profile tabs switch instantly
   if (a && a.getAttribute('href').startsWith(B) && !a.target && !e.metaKey && !e.ctrlKey && !e.shiftKey && e.button === 0) { e.preventDefault(); $('#side')?.classList.remove('drawer'); go(a.getAttribute('href')); return; }
   const t = e.target.closest('[data-act]'); if (!t) { if (!e.target.closest('.menu')) $$('.menu').forEach(m => m.remove()); return; }
   const act = t.dataset.act, id = t.dataset.id;
   try {
-    if (act === 'compose') return composer();
+    if (act === 'compose') return createMenu();
+    if (act === 'compose-post') return composer();
+    if (act === 'studio-post') { $$('.menu').forEach(x => x.remove()); location.href = studioUrl({ for: 'post', post: id }); return; }
     if (act === 'drawer') { $('#side').classList.toggle('drawer'); return; }
     if (act === 'search-m') { $('.top .search').classList.toggle('open'); $('.top .search input').focus(); return; }
     if (act === 'hero-off') { store.set('lc-hero-off', '1'); t.closest('.hero').remove(); return; }
@@ -234,10 +251,11 @@ document.addEventListener('click', async e => {
       $$('.menu').forEach(x => x.remove());
       const own = t.dataset.own === '1', m = document.createElement('div'); m.className = 'menu';
       m.innerHTML = '<a href="' + B + '/post/' + id + '">' + icon('eye') + 'Open post</a><button data-act="copy-link" data-id="' + id + '">' + icon('link') + 'Copy link</button>' +
-        (own ? '<button data-act="edit-post" data-id="' + id + '">' + icon('edit') + 'Edit</button><button class="danger" data-act="del-post" data-id="' + id + '">' + icon('trash') + 'Delete</button>' :
-          state.me ? '<button data-act="report" data-type="post" data-id="' + id + '">' + icon('flag') + 'Report post</button>' + (t.dataset.author ? '<button class="danger" data-act="block" data-h="' + esc(t.dataset.author) + '">' + icon('block') + 'Block @' + esc(t.dataset.author) + '</button>' : '') : '');
+        (own ? '<button data-act="edit-post" data-id="' + id + '">' + icon('edit') + 'Edit</button>' + (t.closest('article')?.querySelector('.media img, .media video, img.pm, video') ? '<button data-act="studio-post" data-id="' + id + '">' + icon('wand') + 'Edit in Studio</button>' : '') + '<button class="danger" data-act="del-post" data-id="' + id + '">' + icon('trash') + 'Delete</button>' :
+          state.me ? (t.closest('article')?.querySelector('.collab-with a[href$="/@' + state.me.handle + '"]') ? '<button data-act="leave-collab" data-id="' + id + '">' + icon('layers') + 'Remove me from this collab</button>' : '') + '<button data-act="report" data-type="post" data-id="' + id + '">' + icon('flag') + 'Report post</button>' + (t.dataset.author ? '<button class="danger" data-act="block" data-h="' + esc(t.dataset.author) + '">' + icon('block') + 'Block @' + esc(t.dataset.author) + '</button>' : '') : '');
       t.parentElement.append(m); return;
     }
+    if (act === 'leave-collab') { $$('.menu').forEach(x => x.remove()); if (!confirm('Remove this post from your profile?')) return; await api('/api/lc/posts/' + id + '/collab', { method: 'POST', body: { action: 'leave' } }); toast('Removed from your profile.'); render(); return; }
     if (act === 'copy-link') { $$('.menu').forEach(x => x.remove()); try { await navigator.clipboard.writeText(location.origin + B + '/post/' + id); toast('Link copied.'); } catch { toast(location.origin + B + '/post/' + id); } return; }
     if (act === 'edit-post') { $$('.menu').forEach(x => x.remove()); const { post } = await api('/api/lc/posts/' + id); return composer({ edit: post }); }
     if (act === 'del-post') { $$('.menu').forEach(x => x.remove()); if (!confirm('Delete this post?')) return; await api('/api/lc/posts/' + id, { method: 'DELETE' }); t.closest('article')?.remove(); $$('[data-post="' + id + '"]').forEach(x => x.remove()); toast('Deleted.'); return; }
@@ -257,7 +275,8 @@ document.addEventListener('submit', async e => {
 (async () => {
   if (!document.documentElement.dataset.theme) theme(store.get('lc-theme') || 'twilight');
   await refreshMe();
-  render();
+  await render();
+  studioReturn();
   setInterval(pollBadges, 30000);
 })();
 export { go, refreshMe, theme };

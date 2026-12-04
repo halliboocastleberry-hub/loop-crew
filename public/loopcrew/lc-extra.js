@@ -4,7 +4,7 @@ import { $, $$, esc, B, state, icon, api, toast, fail, sheet, closeX, avatar, na
 
 const go = (p, o) => state.go(p, o);
 const AUD = [['everyone', 'Everyone'], ['crew', 'My crew'], ['top10', 'Top 10 only']];
-const audSelect = (name, v) => '<select class="inp" name="' + name + '" aria-label="Who can see this">' + AUD.map(([k, l]) => '<option value="' + k + '"' + (k === v ? ' selected' : '') + '>' + l + '</option>').join('') + '</select>';
+export const audSelect = (name, v) => '<select class="inp" name="' + name + '" aria-label="Who can see this">' + AUD.map(([k, l]) => '<option value="' + k + '"' + (k === v ? ' selected' : '') + '>' + l + '</option>').join('') + '</select>';
 
 // ======================= Stories =======================
 export async function storyTray(box) {
@@ -18,12 +18,12 @@ export async function storyTray(box) {
     state.tray = d.tray.map(u => u.handle);
   } catch { box.innerHTML = ''; }
 }
-export async function addStory() {
-  const [f] = await pickFile('image/*,video/*,.heic,.heif'); if (!f) return;
+export async function addStory(preset = null) { // preset: {key,url,kind} from Studio, already uploaded
+  const [f] = preset ? [null] : await pickFile('image/*,video/*,.heic,.heif'); if (!f && !preset) return;
   const s = sheet('<h2>' + icon('plus') + ' Add to your story' + closeX + '</h2><div class="uprow"><span>Uploading…</span><div class="upbar"><b></b></div></div><div data-prev></div><label class="f">Caption<small>Optional</small><input class="inp" name="cap" maxlength="140"></label><label class="f">Who can see it' + audSelect('aud', state.me.privacy === 'private' ? 'crew' : 'everyone') + '</label><p class="dim" style="margin:0">Stories disappear after 24 hours.</p><button class="btn" data-go disabled>Share to story</button>', { label: 'Add to your story' });
   let key = null;
   try {
-    const d = await uploadFile(f, { onProgress: p => { const b = s.querySelector('.upbar b'); if (b) b.style.width = Math.round(p * 100) + '%'; } });
+    const d = preset || await uploadFile(f, { onProgress: p => { const b = s.querySelector('.upbar b'); if (b) b.style.width = Math.round(p * 100) + '%'; } });
     key = d.key; s.querySelector('.uprow').remove();
     s.querySelector('[data-prev]').innerHTML = d.kind === 'video' ? '<video src="' + esc(d.url) + '" style="width:100%;max-height:340px;border-radius:14px;background:#000" muted playsinline controls></video>' : '<img src="' + esc(d.url) + '" alt="" style="width:100%;max-height:340px;object-fit:contain;border-radius:14px;background:#000">';
     s.querySelector('[data-go]').disabled = false;
@@ -232,7 +232,7 @@ export async function roulette(box) {
   const landed = it => {
     const cap = CAPTIONS[Math.floor(Math.random() * CAPTIONS.length)];
     const l = box.querySelector('[data-landed]');
-    l.innerHTML = '<h3 style="margin:0">It landed here</h3><img src="' + esc(it.url) + '" alt=""><label class="f">Caption idea<input class="inp" data-cap value="' + esc(cap) + '"></label><div class="row wrap"><button class="btn" data-pr="use">' + icon('plus') + 'Post this</button><button class="btn ghost" data-pr="spin">Spin again</button></div>';
+    l.innerHTML = '<h3 style="margin:0">It landed here</h3><img src="' + esc(it.url) + '" alt=""><label class="f">Caption idea<input class="inp" data-cap value="' + esc(cap) + '"></label><div class="row wrap"><button class="btn" data-pr="use">' + icon('plus') + 'Post this</button><button class="btn ghost" data-pr="studio">' + icon('wand') + 'Edit in Studio</button><button class="btn ghost" data-pr="spin">Spin again</button></div>';
     l._it = it;
   };
   box.addEventListener('click', async e => {
@@ -240,6 +240,11 @@ export async function roulette(box) {
     if (a === 'spin') spin();
     if (a === 'pick') { const fs = await pickFile('image/*,.heic,.heif', true); if (!fs.length) return; pool.forEach(x => x.file && URL.revokeObjectURL(x.url)); pool = fs.slice(0, 36).map(f => ({ file: f, url: URL.createObjectURL(f) })); draw(); toast(pool.length + ' photos on the wheel. Spin it.'); }
     if (a === 'mine') { try { const d = await api('/api/lc/me/media'); if (!d.media.length) return toast('You haven’t shared photos yet. Pick some from your device.'); pool = d.media; draw(); toast(pool.length + ' photos on the wheel. Spin it.'); } catch (er) { fail(er); } }
+    if (a === 'studio') { // text, trim, filters, looks and your own sound, then straight back here
+      const l = box.querySelector('[data-landed]'), it = l._it; b.disabled = true; b.textContent = 'Opening…';
+      try { const key = it.file ? (await uploadFile(it.file)).key : it.key; location.href = '/loopcrew/studio/?for=post&media=' + key + '&back=' + encodeURIComponent(location.pathname); } catch (er) { fail(er); b.disabled = false; }
+      return;
+    }
     if (a === 'use') {
       const l = box.querySelector('[data-landed]'), it = l._it, cap = l.querySelector('[data-cap]').value;
       try { let m = it; if (it.file) { b.disabled = true; b.textContent = 'Preparing…'; const d = await uploadFile(it.file); m = { key: d.key, url: d.url, kind: 'image' }; } else m = { key: it.key, url: it.url, kind: 'image' }; composer({ preset: { media: [m], body: cap } }); } catch (er) { fail(er); }
@@ -249,10 +254,10 @@ export async function roulette(box) {
 }
 
 // ======================= Notification Center =======================
-const NI = { like: 'heart', comment: 'comment', follow: 'crew', top10: 'crown', message: 'chat', mention: 'user', loop: 'loop', community: 'comm', collab: 'layers', review: 'star', class: 'cap', story: 'image', note: 'chat' };
+const NI = { live: 'rooms', arcade: 'game', postcollab: 'layers', like: 'heart', comment: 'comment', follow: 'crew', top10: 'crown', message: 'chat', mention: 'user', loop: 'loop', community: 'comm', collab: 'layers', review: 'star', class: 'cap', story: 'image', note: 'chat' };
 const CATS = [['all', 'All'], ['requests', 'Requests'], ['social', 'Likes, comments & loops'], ['messages', 'Messages'], ['stories', 'Stories & notes'], ['shop', 'Shop & classes']];
-const catOf = n => n.pending ? 'requests' : ['follow', 'top10'].includes(n.kind) ? 'requests' : ['like', 'comment', 'mention', 'loop'].includes(n.kind) ? 'social' : n.kind === 'message' ? 'messages' : ['story', 'note'].includes(n.kind) ? 'stories' : ['review', 'class', 'collab', 'community'].includes(n.kind) ? 'shop' : 'social';
-const hrefOf = n => ['like', 'comment', 'mention', 'loop'].includes(n.kind) && n.target ? B + '/post/' + n.target : n.kind === 'message' ? B + '/messages' : (n.kind === 'story' || n.kind === 'note') && /^cnv_/.test(n.target || '') ? B + '/messages/' + n.target : n.kind === 'story' ? B + '/@' + (n.target || '') : n.kind === 'community' ? B + '/c/' + n.target : n.kind === 'collab' ? B + '/pro?tab=collabs' : n.kind === 'review' ? B + '/product/' + n.target : n.kind === 'class' ? B + '/class/' + n.target : prof(n.actor);
+const catOf = n => n.pending ? 'requests' : ['follow', 'top10'].includes(n.kind) ? 'requests' : ['like', 'comment', 'mention', 'loop'].includes(n.kind) ? 'social' : n.kind === 'message' ? 'messages' : ['story', 'note'].includes(n.kind) ? 'stories' : n.kind === 'postcollab' ? 'requests' : ['review', 'class', 'collab', 'community'].includes(n.kind) ? 'shop' : 'social';
+const hrefOf = n => n.kind === 'live' && n.target ? B + (n.target.startsWith('liv_') ? '/live/' : '/rooms/') + n.target : n.kind === 'arcade' && n.target ? B + '/arcade/' + n.target : ['like', 'comment', 'mention', 'loop'].includes(n.kind) && n.target ? B + '/post/' + n.target : n.kind === 'message' ? B + '/messages' : (n.kind === 'story' || n.kind === 'note') && /^cnv_/.test(n.target || '') ? B + '/messages/' + n.target : n.kind === 'story' ? B + '/@' + (n.target || '') : n.kind === 'community' ? B + '/c/' + n.target : n.kind === 'collab' ? B + '/pro?tab=collabs' : n.kind === 'review' ? B + '/product/' + n.target : n.kind === 'class' ? B + '/class/' + n.target : prof(n.actor);
 export async function notifications(m) {
   const cat = new URLSearchParams(location.search).get('cat') || 'all';
   const d = await api('/api/lc/notifications'), list = d.notifications.filter(n => cat === 'all' || catOf(n) === cat), unread = d.notifications.filter(n => !n.read).length;
@@ -260,16 +265,17 @@ export async function notifications(m) {
     '<div class="tabs">' + CATS.map(([k, l]) => { const c = d.notifications.filter(n => !n.read && (k === 'all' || catOf(n) === k)).length; return '<a href="' + B + '/notifications' + (k === 'all' ? '' : '?cat=' + k) + '" class="' + (k === cat ? 'on' : '') + '">' + l + (c ? ' (' + c + ')' : '') + '</a>'; }).join('') + '</div>' +
     '<section class="card" style="padding:8px">' + (list.map(n => '<div class="nitem' + (n.read ? '' : ' unread') + '" data-nid="' + n.id + '">' + (n.read ? '<span style="width:9px;flex:none"></span>' : '<span class="dotu" aria-label="Unread"></span>') + '<a href="' + prof(n.actor) + '">' + avatar(n.actor, 'sm') + '</a>' +
       '<a class="grow" href="' + esc(hrefOf(n)) + '" data-act="notif-go" data-id="' + n.id + '" style="min-width:0"><b>' + esc(n.actor?.name || 'Someone') + '</b> ' + esc(n.text) + '<small class="dim" style="display:block">' + ago(n.at) + '</small>' +
-      (n.pending ? '</a><div class="notif-acts" style="flex:none;align-self:center">' + (n.pending === 'top10' ? '<button class="btn sm" data-act="nreq" data-k="top10" data-a="approve" data-h="' + esc(n.actor.handle) + '">Approve</button><button class="btn sm gold" data-act="nreq" data-k="top10" data-a="merge" data-h="' + esc(n.actor.handle) + '">Merge Top 10</button>' : '<button class="btn sm" data-act="nreq" data-k="follow" data-a="approve" data-h="' + esc(n.actor.handle) + '">Approve</button>') + '<button class="btn sm ghost" data-act="nreq" data-k="' + n.pending + '" data-a="decline" data-h="' + esc(n.actor.handle) + '">Decline</button></div><span class="ic">' : '</a><span class="ic">') + icon(NI[n.kind] || 'bell') + '</span></div>').join('') || '<p class="dim" style="padding:12px">You’re all caught up.</p>') + '</section>';
+      (n.pending ? '</a><div class="notif-acts" style="flex:none;align-self:center">' + (n.pending === 'postcollab' ? '<button class="btn sm" data-act="nreq" data-k="postcollab" data-a="accept" data-t="' + esc(n.target) + '" data-h="' + esc(n.actor.handle) + '">Accept collab</button>' : n.pending === 'top10' ? '<button class="btn sm" data-act="nreq" data-k="top10" data-a="approve" data-h="' + esc(n.actor.handle) + '">Approve</button><button class="btn sm gold" data-act="nreq" data-k="top10" data-a="merge" data-h="' + esc(n.actor.handle) + '">Merge Top 10</button>' : '<button class="btn sm" data-act="nreq" data-k="follow" data-a="approve" data-h="' + esc(n.actor.handle) + '">Approve</button>') + '<button class="btn sm ghost" data-act="nreq" data-k="' + n.pending + '" data-a="decline" data-t="' + esc(n.target || '') + '" data-h="' + esc(n.actor.handle) + '">Decline</button></div><span class="ic">' : '</a><span class="ic">') + icon(NI[n.kind] || 'bell') + '</span></div>').join('') || '<p class="dim" style="padding:12px">You’re all caught up.</p>') + '</section>';
 }
 export async function notifAct(a, t) {
   if (a === 'notif-go') { const row = t.closest('.nitem'); if (row?.classList.contains('unread')) { api('/api/lc/notifications/' + t.dataset.id + '/read', { method: 'POST' }).catch(() => {}); state.unread.notifications = Math.max(0, (state.unread.notifications || 1) - 1); } return false; }
   if (a === 'notif-all') { await api('/api/lc/notifications/read', { method: 'POST' }); state.unread.notifications = 0; $('a[href$="/notifications"].ib .n')?.remove(); go(location.pathname + location.search, { replace: true }); return true; }
   if (a === 'nreq') {
-    if (t.dataset.k === 'top10') await api('/api/lc/top10/respond', { method: 'POST', body: { handle: t.dataset.h, action: t.dataset.a } });
+    if (t.dataset.k === 'postcollab') await api('/api/lc/posts/' + t.dataset.t + '/collab', { method: 'POST', body: { action: t.dataset.a } });
+    else if (t.dataset.k === 'top10') await api('/api/lc/top10/respond', { method: 'POST', body: { handle: t.dataset.h, action: t.dataset.a } });
     else await api('/api/lc/follows/respond', { method: 'POST', body: { handle: t.dataset.h, action: t.dataset.a } });
     const row = t.closest('.nitem'); const id = row.dataset.nid; api('/api/lc/notifications/' + id + '/read', { method: 'POST' }).catch(() => {});
-    row.querySelector('.notif-acts').outerHTML = '<span class="pill" style="align-self:center">' + (t.dataset.a === 'decline' ? 'Declined' : t.dataset.a === 'merge' ? 'Merged' : 'Approved') + '</span>';
+    row.querySelector('.notif-acts').outerHTML = '<span class="pill" style="align-self:center">' + (t.dataset.a === 'decline' ? 'Declined' : t.dataset.a === 'merge' ? 'Merged' : t.dataset.a === 'accept' ? 'On your profile' : 'Approved') + '</span>';
     row.classList.remove('unread'); toast(t.dataset.a === 'decline' ? 'Declined.' : 'Done.'); return true;
   }
   return false;

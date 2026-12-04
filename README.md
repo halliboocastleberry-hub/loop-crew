@@ -8,8 +8,14 @@ Loop Crew is a social, creative, learning and shopping community. It's owned by 
 - `lib/loopcrew/` is the server code: API routes under `/api/lc/*` and the database tables (`lc_*`). It covers:
   - Stories, Crew Notes and music
   - Public profile pages
+  - Collab posts, @ and # suggestions
+  - Loop Rooms and Go Live (`live.mjs`)
+  - Loop Arcade (`arcade.mjs`)
   - Demo content
 - `public/loopcrew/` is the web app: home feed, Stories, Notes, profiles, music and video players, Shop, Classes, Messages, Notifications, Post Roulette, Settings and the color looks.
+  - `studio/` is Loop Crew Studio, the Post Roulette editor for posts, stories and reels.
+  - `arcade/` holds the game rules (Pool, Loop Cards, Checkers) shared by the app and the server.
+  - `lc-live.js` runs Loop Rooms (live audio) and Go Live (live video), browser to browser.
 - `tests/` holds end-to-end tests. They run against the SiteStyles local dev server.
 
 ## Depends on (from SiteStyles)

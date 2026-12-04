@@ -1,6 +1,7 @@
 // Loop Crew — pages: explore, videos, shop, communities, messages, connections, notifications, profile, classes, tools, settings, safety.
 import { $, $$, esc, B, state, icon, api, toast, fail, sheet, closeX, avatar, nameLine, prof, postCard, loadComments, composer, reportSheet, needSignIn, money, ago, uploadFile, pickFile, typeLabel, linkify, store } from './lc-core.js';
 import { parseEmbed, embedHtml } from './lc-core.js';
+import { moodSheet, bannerAdjust } from './lc-me.js';
 import { notifications as notifCenter, notesRow, roulette, playerHtml, mountPlayer, songPicker, voiceRecorder } from './lc-extra.js';
 
 const go = (p, o) => state.go(p, o);
@@ -248,60 +249,87 @@ export const notifications = m => notifCenter(m);
 
 // ---------- profile ----------
 export async function profile(m, handle, tab) {
-  const d = await api('/api/lc/u/' + handle), p = d.profile, me = state.me, biz = p.type === 'business', cre = p.type === 'creator';
-  const TABS = biz ? [['posts', 'grid', 'Posts'], ['videos', 'video', 'Videos'], ['storefront', 'store', 'Storefront'], ['classes', 'cap', 'Classes'], ['music', 'music', 'Music'], ['reviews', 'star', 'Reviews'], ['links', 'link', 'Links'], ['about', 'user', 'About']]
-    : cre ? [['posts', 'grid', 'Posts'], ['videos', 'video', 'Videos'], ['music', 'music', 'Music'], ['storefront', 'store', 'Shop'], ['classes', 'cap', 'Classes'], ['links', 'link', 'Links']]
-      : [['posts', 'grid', 'Posts'], ['videos', 'video', 'Videos'], ['music', 'music', 'Music'], ['links', 'link', 'Links']];
+  const d = await api('/api/lc/u/' + handle), p = d.profile, me = state.me, pro = p.type !== 'personal', biz = p.type === 'business';
+  // Personal: Posts, Videos, Reposts, Music. Creator & business: everything (nothing hides when the type changes; data is always kept).
+  const TABS = [['posts', 'grid', 'Posts'], ['videos', 'video', 'Videos'], ['reposts', 'loop', 'Reposts'], ['music', 'music', 'Music']]
+    .concat(pro ? [['storefront', 'store', biz ? 'Storefront' : 'Shop'], ['classes', 'cap', 'Classes'], ['reviews', 'star', 'Reviews'], ['links', 'link', 'Links'], ['about', 'user', 'About']] : []);
   tab = TABS.some(t => t[0] === tab) ? tab : 'posts';
-  if (p.theme && store.get('lc-profile-looks') !== 'off') document.documentElement.dataset.theme = p.theme; // MySpace-style: visit a profile, see their look
+  let look = p.theme;
+  if (d.isMe && store.get('lc-theme-picked') && store.get('lc-theme') && store.get('lc-theme') !== p.theme) { look = store.get('lc-theme'); api('/api/lc/me', { method: 'PATCH', body: { theme: look } }).catch(() => {}); } // the look you picked is the look visitors see
+  if (look && (d.isMe || store.get('lc-profile-looks') !== 'off')) document.documentElement.dataset.theme = look; // MySpace-style: visit a profile, see their look
   const r = d.rel;
-  const acts = d.isMe ? '<a class="btn line" href="' + B + '/settings">' + icon('edit') + 'Edit Profile</a>' + (p.type !== 'personal' ? '<a class="btn ghost" href="' + B + '/pro">' + icon('tools') + 'Tools &amp; software for your business</a>' : '')
+  const acts = d.isMe ? '<a class="btn line" href="' + B + '/settings">' + icon('edit') + 'Edit Profile</a><button class="btn ghost" data-act="mood-sheet">' + icon('sparkle') + 'Mood &amp; Note</button>' + (pro ? '<a class="btn ghost" href="' + B + '/pro">' + icon('tools') + 'Tools</a>' : '')
     : me ? (p.demo ? '<span class="pill demo">Example profile, not a real member</span>' : '<button class="btn" data-act="tapin-prof" data-h="' + esc(p.handle) + '">' + (r.follow === 'active' ? icon('check') + 'Tapped In' : r.follow === 'pending' ? 'Requested' : 'Tap In') + '</button>' +
       (r.canMessage ? '<button class="btn line" data-act="dm" data-h="' + esc(p.handle) + '">' + icon('chat') + 'Message</button>' : '') +
-      (me.type !== 'personal' && p.type !== 'personal' ? '<button class="btn line" data-act="collab" data-h="' + esc(p.handle) + '">' + icon('layers') + 'Collab</button>' : '') +
+      (me.type !== 'personal' && pro ? '<button class="btn line" data-act="collab" data-h="' + esc(p.handle) + '">' + icon('layers') + 'Collab</button>' : '') +
       '<span style="position:relative"><button class="ib" data-act="prof-menu" data-h="' + esc(p.handle) + '" data-t10="' + (r.inMyTop10 || '') + '" data-blocked="' + (r.blocked ? 1 : 0) + '" aria-label="More">' + icon('more') + '</button></span>') : '<a class="btn" href="' + B + '/welcome">Tap In</a>';
-  const typeBits = p.type === 'business' && p.biz ? [p.biz.category, p.biz.area].filter(Boolean) : p.interests;
+  const bz = p.biz || {};
+  const typeBits = pro && (bz.category || bz.area) ? [bz.category, bz.area].filter(Boolean) : p.interests;
+  const site = (pro && bz.website) || p.links[0]?.url || '';
+  const bp = p.bannerPos || { x: 50, y: 50, z: 1 };
   m.innerHTML = '<section class="card prof">' +
-    '<div class="banner">' + (p.banner ? '<img src="' + esc(p.banner) + '" alt="">' : '') + (d.isMe ? '<button class="btn sm" data-act="up-banner">' + icon('image') + 'Customize Background</button>' : '') + '</div>' +
-    '<div class="prof-h"><div class="prof-av-wrap">' + (p.story ? '<button type="button" class="ring ' + p.story + '" data-act="story" data-h="' + esc(p.handle) + '" aria-label="See story">' : '') + '<div class="prof-av">' + (p.avatar ? '<img src="' + esc(p.avatar) + '" alt="">' : esc((p.name || '?')[0])) + '</div>' + (p.story ? '</button>' : '') + (d.isMe ? '<button class="cam" data-act="up-avatar" aria-label="Change profile picture">' + icon('camera') + '</button>' : '') + '</div>' +
-    '<div class="prof-name"><h1>' + nameLine(p, { pills: false }).replace(/<\/?b>/g, '') + (p.demo ? ' <span class="pill demo">Demo</span>' : '') + '</h1><span class="h">@' + esc(p.handle) + '</span> <span class="pill biz">' + typeLabel[p.type] + '</span>' + (p.privacy === 'private' ? ' <span class="pill">' + icon('lock') + 'Private</span>' : '') + '</div>' +
+    '<div class="banner" data-banner>' + (p.banner ? '<img src="' + esc(p.banner) + '" alt="" draggable="false" style="' + bannerStyle(bp) + '">' : '') + (d.isMe ? '<div class="banner-acts"><button class="btn sm" data-act="up-banner">' + icon('image') + 'Change background</button>' + (p.banner ? '<button class="btn sm ghost" data-act="adjust-banner">' + icon('move') + 'Adjust</button>' : '') + '</div>' : '') + '</div>' +
+    '<div class="prof-h"><div class="prof-av-wrap">' + (p.note ? '<button type="button" class="pnote" ' + (d.isMe ? 'data-act="mood-sheet"' : 'data-act="note-open" data-h="' + esc(p.handle) + '" data-name="' + esc(p.name) + '" data-text="' + esc(p.note.text) + '"') + '>' + esc(p.note.text) + '</button>' : d.isMe ? '<button type="button" class="pnote add" data-act="mood-sheet">+ Note</button>' : '') +
+    (p.story ? '<button type="button" class="ring ' + p.story + '" data-act="story" data-h="' + esc(p.handle) + '" aria-label="See story">' : '') + '<div class="prof-av">' + (p.avatar ? '<img src="' + esc(p.avatar) + '" alt="">' : esc((p.name || '?')[0])) + '</div>' + (p.story ? '</button>' : '') + (d.isMe ? '<button class="cam" data-act="up-avatar" aria-label="Change profile picture">' + icon('camera') + '</button>' : '') + '</div>' +
+    '<div class="prof-name"><h1>' + nameLine(p, { pills: false }).replace(/<\/?b>/g, '') + (p.demo ? ' <span class="pill demo">Demo</span>' : '') + '</h1><span class="h">@' + esc(p.handle) + '</span> <span class="pill biz">' + typeLabel[p.type] + '</span>' + (p.privacy === 'private' ? ' <span class="pill">' + icon('lock') + 'Private</span>' : '') +
+    (p.mood ? ' <button type="button" class="pill mood"' + (d.isMe ? ' data-act="mood-sheet"' : '') + '>' + esc(p.mood) + '</button>' : '') + '</div>' +
     '<div class="prof-acts">' + acts + '</div></div>' +
-    '<div class="prof-info">' + (typeBits?.length ? '<div class="ints">' + typeBits.map(esc).join(' · ') + '</div>' : '') + (p.mood ? '<div class="dim">Mood: ' + esc(p.mood) + '</div>' : '') + (p.bio ? '<div style="white-space:pre-wrap">' + linkify(p.bio) + '</div>' : '') +
+    '<div class="prof-info">' + (typeBits?.length ? '<div class="ints">' + typeBits.map(esc).join(' · ') + '</div>' : '') +
+    (p.bio ? '<div class="pbio">' + linkify(p.bio) + '</div>' : '') +
+    (site ? '<a class="psite" href="' + esc(site) + '" target="_blank" rel="noopener nofollow ugc">' + icon('link') + esc(site.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '')) + '</a>' : '') +
+    (pro && bz.booking ? ' <a class="btn sm gold" href="' + esc(bz.booking) + '" target="_blank" rel="noopener nofollow">' + icon('cal') + 'Book now</a>' : '') +
     '<div class="prof-meta">' + (p.location ? '<span>' + icon('pin') + esc(p.location) + '</span>' : '') + '<span>' + icon('cal') + 'Joined ' + new Date(p.joined * 1000).toLocaleDateString(undefined, { month: 'short', year: 'numeric' }) + '</span>' + (r?.followsMe ? '<span class="pill">Taps in with you</span>' : '') + (d.reviews.count ? '<span>' + stars(d.reviews.avg) + ' ' + d.reviews.avg + ' (' + d.reviews.count + ')</span>' : '') + '</div></div>' +
-    '<div class="stats"><a href="' + B + '/connections?tab=followers"' + (d.isMe ? '' : ' style="pointer-events:none"') + '><b>' + d.counts.followers + '</b>Follower' + (d.counts.followers === 1 ? '' : 's') + '</a><span><b>' + d.counts.following + '</b>Tapped in</span><span><b>' + d.counts.posts + '</b>Posts</span>' + (p.type === 'personal' ? '<span><b>' + d.counts.videos + '</b>Videos</span><span><b>' + d.counts.playlists + '</b>Playlists</span>' : '<span><b>' + d.counts.products + '</b>Products</span><span><b>' + d.counts.classes + '</b>Classes</span>') + '</div>' +
+    '<div class="stats"><a href="' + B + '/connections?tab=followers"' + (d.isMe ? '' : ' style="pointer-events:none"') + '><b>' + d.counts.followers + '</b>Follower' + (d.counts.followers === 1 ? '' : 's') + '</a><span><b>' + d.counts.following + '</b>Tapped in</span><span><b>' + d.counts.posts + '</b>Posts</span><span><b>' + d.counts.videos + '</b>Videos</span>' + (pro ? '<span><b>' + d.counts.products + '</b>Products</span><span><b>' + d.counts.classes + '</b>Classes</span>' : '<span><b>' + d.counts.playlists + '</b>Playlists</span>') + '</div>' +
     (d.canSee && p.song ? playerHtml('song', p.song, 'Profile song') : '') + (d.canSee && p.voiceIntro ? playerHtml('voice', { provider: 'upload', url: p.voiceIntro, title: 'Voice Intro' }, 'Hear from ' + p.name.split(' ')[0]) : '') +
     (d.canSee && p.profileVideo ? '<div class="pvideo"><small class="dim">' + (biz ? 'Business intro' : 'Intro video') + '</small>' + (p.profileVideo.provider === 'upload' ? '<video src="' + esc(p.profileVideo.url) + '" controls playsinline preload="metadata"></video>' : embedHtml(parseEmbed(p.profileVideo.url))) + '</div>' : '') +
     (d.isMe && !p.song && !p.voiceIntro ? '<div class="pvideo"><a class="btn sm ghost" href="' + B + '/settings?tab=music">' + icon('music') + 'Add a profile song or Voice Intro</a></div>' : '') +
     (d.badges.length || d.certificates.length ? '<div class="badges">' + d.badges.map(b => '<span class="badge" title="' + esc(b.about) + '">' + icon(b.id === 'crown-seller' ? 'crown' : b.id === 'top-teacher' ? 'cap' : b.id === 'verified' ? 'check' : 'star') + esc(b.label) + '</span>').join('') + d.certificates.map(c => '<span class="badge" title="Completed ' + esc(c.title) + '">' + icon('cert') + 'Certificate: ' + esc(c.title) + '</span>').join('') + '</div>' : '') +
     (d.top10.length ? '<div style="padding:0 22px"><b>' + icon('crown') + ' Top 10 Crew</b></div><div class="top10">' + d.top10.map(t => '<a href="' + prof(t) + '">' + avatar(t) + esc(t.name) + (t.status === 'pending' ? '<br><span class="dim">Waiting</span>' : '<br><span class="ok">' + icon(t.merged ? 'checks' : 'check') + (t.merged ? 'Merged' : 'Confirmed') + '</span>') + '</a>').join('') + '</div>' : '') +
-    '<nav class="ptabs" aria-label="Profile sections">' + TABS.map(([k, i, l]) => '<a href="' + B + '/@' + esc(p.handle) + (k === 'posts' ? '' : '/' + k) + '" class="' + (k === tab ? 'on' : '') + '">' + icon(i) + l + '</a>').join('') + '</nav></section><div id="pt"></div>';
-  const box = $('#pt');
+    '<nav class="ptabs" aria-label="Profile sections">' + TABS.map(([k, i, l]) => '<a href="' + B + '/@' + esc(p.handle) + (k === 'posts' ? '' : '/' + k) + '" data-ptab="' + k + '" class="' + (k === tab ? 'on' : '') + '">' + icon(i) + l + '</a>').join('') + '</nav></section><div id="pt"></div>';
   const sEl = m.querySelector('[data-player=song]'), vEl = m.querySelector('[data-player=voice]');
   mountPlayer(sEl, p.song, { autoplay: p.autoplay === 'song' && !d.isMe });
   mountPlayer(vEl, { provider: 'upload', url: p.voiceIntro }, { autoplay: (p.autoplay === 'voice' || (p.autoplay === 'song' && !sEl)) && !d.isMe });
-  if (!d.canSee) { box.innerHTML = empty('lock', 'This profile is private', '<p>Tap in and wait for approval to see their posts.</p>'); return; }
-  if (tab === 'posts' || tab === 'videos') {
+  const cache = new Map();
+  const load = async k => { // switch tabs in place: the header, players and music keep going
+    $$('.ptabs a', m).forEach(a => { a.classList.toggle('on', a.dataset.ptab === k); a.setAttribute('aria-current', a.dataset.ptab === k ? 'page' : 'false'); });
+    const box = $('#pt'); if (!box) return;
+    if (cache.has(k)) { box.innerHTML = cache.get(k); return; }
+    box.innerHTML = '<div class="card empty dim">Loading…</div>';
+    const html = await tabHtml(k, p, d).catch(er => empty('flag', esc(er.message)));
+    if (state.ptab?.handle === p.handle && $$('.ptabs a.on', m)[0]?.dataset.ptab === k) { box.innerHTML = html; cache.set(k, html); }
+  };
+  state.ptab = { handle: p.handle, load, tabs: TABS.map(t => t[0]), clear: () => cache.clear() };
+  await load(tab);
+}
+const bannerStyle = bp => 'object-position:' + bp.x + '% ' + bp.y + '%;transform:scale(' + bp.z + ');transform-origin:' + bp.x + '% ' + bp.y + '%';
+async function tabHtml(tab, p, d) {
+  if (!d.canSee) return empty('lock', 'This profile is private', '<p>Tap in and wait for approval to see their posts.</p>');
+  const bz = p.biz || {};
+  if (tab === 'posts' || tab === 'videos' || tab === 'reposts') {
     const x = await api('/api/lc/u/' + p.handle + '/posts?tab=' + tab);
+    if (tab === 'reposts') return x.posts.map(q => postCard(q)).join('') || empty('loop', 'No reposts yet', d.isMe ? '<p>Tap Loop it on any post to share it here.</p>' : '');
     const media = x.posts.filter(q => q.media.length && !q.repostOf), rest = x.posts.filter(q => !q.media.length || q.repostOf);
-    box.innerHTML = (media.length ? '<div class="grid3" style="margin-bottom:16px">' + media.map(tile).join('') + '</div>' : '') + rest.map(q => postCard(q)).join('') || empty(tab === 'videos' ? 'video' : 'grid', tab === 'videos' ? 'No videos yet' : 'No posts yet');
-  } else if (tab === 'music') {
-    const x = await api('/api/lc/u/' + p.handle + '/posts?tab=music');
-    box.innerHTML = (x.posts?.length ? x.posts.map(q => postCard(q)).join('') : '') + (d.isMe ? '<button class="btn" data-act="new-playlist" style="margin-bottom:12px">' + icon('plus') + 'New playlist</button>' : '') + (x.playlists.map(pl => '<section class="card"><h2 class="card-h">' + icon('music') + esc(pl.title) + (d.isMe ? '<button class="ib" style="margin-left:auto" data-act="rm-playlist" data-id="' + pl.id + '" aria-label="Delete playlist">' + icon('trash') + '</button>' : '') + '</h2><div class="list">' + pl.items.map((it, i) => '<div class="li"><span class="dim" style="width:20px">' + (i + 1) + '</span><span class="grow"><b>' + esc(it.title) + '</b><small class="dim" style="display:block">' + esc(it.artist || '') + '</small></span>' + (it.url ? (parseEmbed(it.url) ? '<button class="ib" data-act="play-in" data-u="' + esc(it.url) + '" aria-label="Play">' + icon('play') + '</button>' : '<a class="ib" href="' + esc(it.url) + '" target="_blank" rel="noopener nofollow" aria-label="Open">' + icon('play') + '</a>') : '') + '</div>').join('') + '</div></section>').join('') || (x.posts?.length ? '' : empty('music', 'No music yet', d.isMe ? '<p>Share a YouTube, Spotify, Apple Music or SoundCloud link in a post, or upload a song, and it plays right here.</p>' : '')));
-  } else if (tab === 'links') {
-    box.innerHTML = '<section class="card"><div class="list">' + (p.links.map(l => '<a class="li" href="' + esc(l.url) + '" target="_blank" rel="noopener nofollow ugc">' + icon('link') + '<span class="grow"><b>' + esc(l.label || l.url) + '</b><small class="dim" style="display:block">' + esc(l.url.replace(/^https:\/\//, '')) + '</small></span></a>').join('') || '<p class="dim">No links yet.</p>') + '</div></section>';
-  } else if (tab === 'storefront') {
-    const x = await api('/api/lc/u/' + p.handle + '/products');
-    box.innerHTML = (d.isMe ? '<a class="btn" href="' + B + '/pro?tab=store" style="margin-bottom:12px">' + icon('plus') + 'Manage storefront</a>' : '') + (x.products.length ? '<div class="pgrid">' + x.products.map(prodCard).join('') + '</div>' : empty('store', 'No products yet'));
-  } else if (tab === 'classes') {
-    const x = await api('/api/lc/u/' + p.handle + '/classes');
-    box.innerHTML = x.classes.length ? '<div class="cgrid">' + x.classes.map(classCard).join('') + '</div>' : empty('cap', 'No classes yet');
-  } else if (tab === 'reviews') {
-    const x = await api('/api/lc/u/' + p.handle + '/products'); const reviewed = x.products.filter(q => q.reviews.count);
-    box.innerHTML = '<section class="card"><h2 class="card-h">' + icon('star') + 'Reviews ' + (d.reviews.count ? stars(d.reviews.avg) + ' <span class="dim">' + d.reviews.avg + ' from ' + d.reviews.count + '</span>' : '') + '</h2><div class="list">' + (reviewed.map(q => '<a class="li" href="' + B + '/product/' + q.id + '">' + (q.image ? '<img class="av" style="border-radius:10px" src="' + esc(q.image) + '" alt="">' : '') + '<span class="grow"><b>' + esc(q.name) + '</b><small class="dim" style="display:block">' + stars(q.reviews.avg) + ' ' + q.reviews.count + ' review' + (q.reviews.count === 1 ? '' : 's') + '</small></span></a>').join('') || '<p class="dim">No reviews yet.</p>') + '</div></section>';
-  } else if (tab === 'about') {
-    const b = p.biz || {};
-    box.innerHTML = '<section class="card"><div class="list">' + [['store', 'Category', b.category], ['cal', 'Hours', b.hours], ['pin', 'Area', b.area || p.location], ['globe', 'Website', b.website && '<a class="tag" href="' + esc(b.website) + '" target="_blank" rel="noopener nofollow">' + esc(b.website.replace(/^https:\/\//, '')) + '</a>'], ['cal', 'Book', b.booking && '<a class="tag" href="' + esc(b.booking) + '" target="_blank" rel="noopener nofollow">Book an appointment</a>']].filter(x => x[2]).map(([i, l, v]) => '<div class="li">' + icon(i) + '<span class="grow"><small class="dim">' + l + '</small><br>' + (l === 'Website' || l === 'Book' ? v : esc(v)) + '</span></div>').join('') + (b.about ? '<p style="white-space:pre-wrap">' + esc(b.about) + '</p>' : '') + '</div>' + (!b.category && !b.hours && !b.about ? '<p class="dim">No business details yet.</p>' : '') + '</section>';
+    return (media.length ? '<div class="grid3" style="margin-bottom:16px">' + media.map(tile).join('') + '</div>' : '') + rest.map(q => postCard(q)).join('') || empty(tab === 'videos' ? 'video' : 'grid', tab === 'videos' ? 'No videos yet' : 'No posts yet', tab === 'videos' && d.isMe ? '<p>Upload a video, or post a YouTube or Vimeo link, and it shows here.</p>' : '');
   }
+  if (tab === 'music') {
+    const x = await api('/api/lc/u/' + p.handle + '/posts?tab=music');
+    return (x.posts?.length ? x.posts.map(q => postCard(q)).join('') : '') + (d.isMe ? '<button class="btn" data-act="new-playlist" style="margin-bottom:12px">' + icon('plus') + 'New playlist</button>' : '') + (x.playlists.map(pl => '<section class="card"><h2 class="card-h">' + icon('music') + esc(pl.title) + (d.isMe ? '<button class="ib" style="margin-left:auto" data-act="rm-playlist" data-id="' + pl.id + '" aria-label="Delete playlist">' + icon('trash') + '</button>' : '') + '</h2><div class="list">' + pl.items.map((it, i) => '<div class="li"><span class="dim" style="width:20px">' + (i + 1) + '</span><span class="grow"><b>' + esc(it.title) + '</b><small class="dim" style="display:block">' + esc(it.artist || '') + '</small></span>' + (it.url ? (parseEmbed(it.url) ? '<button class="ib" data-act="play-in" data-u="' + esc(it.url) + '" aria-label="Play">' + icon('play') + '</button>' : '<a class="ib" href="' + esc(it.url) + '" target="_blank" rel="noopener nofollow" aria-label="Open">' + icon('play') + '</a>') : '') + '</div>').join('') + '</div></section>').join('') || (x.posts?.length ? '' : empty('music', 'No music yet', d.isMe ? '<p>Share a YouTube, Spotify, Apple Music or SoundCloud link in a post, or upload a song, and it plays right here.</p>' : '')));
+  }
+  if (tab === 'links') return '<section class="card"><div class="list">' + (p.links.map(l => '<a class="li" href="' + esc(l.url) + '" target="_blank" rel="noopener nofollow ugc">' + icon('link') + '<span class="grow"><b>' + esc(l.label || l.url) + '</b><small class="dim" style="display:block">' + esc(l.url.replace(/^https:\/\//, '')) + '</small></span></a>').join('') || '<p class="dim">No links yet.</p>') + '</div></section>';
+  if (tab === 'storefront') {
+    const x = await api('/api/lc/u/' + p.handle + '/products');
+    return (d.isMe ? '<a class="btn" href="' + B + '/pro?tab=store" style="margin-bottom:12px">' + icon('plus') + 'Manage shop</a>' : '') + (x.products.length ? '<div class="pgrid">' + x.products.map(prodCard).join('') + '</div>' : empty('store', 'No products yet'));
+  }
+  if (tab === 'classes') { const x = await api('/api/lc/u/' + p.handle + '/classes'); return x.classes.length ? '<div class="cgrid">' + x.classes.map(classCard).join('') + '</div>' : empty('cap', 'No classes yet'); }
+  if (tab === 'reviews') {
+    const x = await api('/api/lc/u/' + p.handle + '/products'); const reviewed = x.products.filter(q => q.reviews.count);
+    return '<section class="card"><h2 class="card-h">' + icon('star') + 'Reviews ' + (d.reviews.count ? stars(d.reviews.avg) + ' <span class="dim">' + d.reviews.avg + ' from ' + d.reviews.count + '</span>' : '') + '</h2><div class="list">' + (reviewed.map(q => '<a class="li" href="' + B + '/product/' + q.id + '">' + (q.image ? '<img class="av" style="border-radius:10px" src="' + esc(q.image) + '" alt="">' : '') + '<span class="grow"><b>' + esc(q.name) + '</b><small class="dim" style="display:block">' + stars(q.reviews.avg) + ' ' + q.reviews.count + ' review' + (q.reviews.count === 1 ? '' : 's') + '</small></span></a>').join('') || '<p class="dim">No reviews yet.</p>') + '</div></section>';
+  }
+  if (tab === 'about') {
+    const rowsA = [['store', 'Category', bz.category], ['cal', 'Hours', bz.hours], ['pin', 'Area', bz.area || p.location], ['globe', 'Website', bz.website && '<a class="tag" href="' + esc(bz.website) + '" target="_blank" rel="noopener nofollow">' + esc(bz.website.replace(/^https:\/\//, '')) + '</a>'], ['cal', 'Book', bz.booking && '<a class="tag" href="' + esc(bz.booking) + '" target="_blank" rel="noopener nofollow">Book an appointment</a>']].filter(x => x[2]);
+    return '<section class="card"><div class="list">' + rowsA.map(([i, l, v]) => '<div class="li">' + icon(i) + '<span class="grow"><small class="dim">' + l + '</small><br>' + (l === 'Website' || l === 'Book' ? v : esc(v)) + '</span></div>').join('') + (bz.about ? '<p style="white-space:pre-wrap">' + esc(bz.about) + '</p>' : '') + '</div>' + (!rowsA.length && !bz.about ? '<p class="dim">No details yet.' + (d.isMe ? ' Add your website, booking link and about in Edit Profile.' : '') + '</p>' : '') + '</section>';
+  }
+  return '';
 }
 
 // ---------- classes ----------
@@ -425,7 +453,9 @@ export async function act(a, t, e) {
   if (a === 'copy-prof') { $$('.menu').forEach(x => x.remove()); try { await navigator.clipboard.writeText(location.origin + B + '/@' + t.dataset.h); toast('Link copied.'); } catch {} return true; }
   if (a === 'collab') { const s = sheet('<h2>' + icon('layers') + ' Invite to collab' + closeX + '</h2><textarea class="inp" name="n" maxlength="400" placeholder="What do you want to work on together?"></textarea><button class="btn" data-go>Send invite</button>', { label: 'Collab invite' }); s.querySelector('[data-go]').onclick = async () => { try { await api('/api/lc/u/' + t.dataset.h + '/collab', { method: 'POST', body: { note: s.querySelector('[name=n]').value } }); s.remove(); toast('Invite sent.'); } catch (er) { fail(er); } }; return true; }
   if (a === 'collab-ans') { const d = await api('/api/lc/pro/collabs/' + t.dataset.id, { method: 'POST', body: { action: t.dataset.a } }); if (d.convo) go(B + '/messages/' + d.convo); else go(location.pathname + location.search, { replace: true }); return true; }
-  if (a === 'up-avatar' || a === 'up-banner') { const [f] = await pickFile('image/jpeg,image/png,image/webp,image/gif'); if (!f) return true; toast('Uploading…'); const u = await uploadFile(f); await api('/api/lc/me', { method: 'PATCH', body: a === 'up-avatar' ? { avatar: u.key } : { banner: u.key } }); toast('Updated.'); go(location.pathname, { replace: true }); return true; }
+  if (a === 'mood-sheet') { moodSheet(); return true; }
+  if (a === 'adjust-banner') { bannerAdjust(t); return true; }
+  if (a === 'up-avatar' || a === 'up-banner') { const [f] = await pickFile('image/jpeg,image/png,image/webp,image/gif'); if (!f) return true; toast('Uploading…'); const u = await uploadFile(f); await api('/api/lc/me', { method: 'PATCH', body: a === 'up-avatar' ? { avatar: u.key } : { banner: u.key, bannerPos: { x: 50, y: 50, z: 1 } } }); if (a === 'up-banner' && state.me) state.me.bannerPos = { x: 50, y: 50, z: 1 }; toast('Updated.'); go(location.pathname, { replace: true }); return true; }
   if (a === 'new-loop') { composer({ loop: true }); return true; }
   if (a === 'play-in') { const e = parseEmbed(t.dataset.u); sheet('<h2>' + icon('music') + ' Now playing' + closeX + '</h2>' + embedHtml(e, { big: true }), { label: 'Player' }); return true; }
   if (a === 'new-playlist') {

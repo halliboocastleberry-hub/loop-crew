@@ -9,6 +9,13 @@ export const B = '/loopcrew';
 export const state = { me: null, unread: { notifications: 0, messages: 0 }, cfg: {}, go: () => {} };
 
 const P = {
+  move: '<path d="M12 3v18M3 12h18m-9-9-3 3m3-3 3 3m-3 15-3-3m3 3 3-3M3 12l3-3m-3 3 3 3m15-3-3-3m3 3-3 3"/>',
+  rooms: '<circle cx="12" cy="12" r="2"/><path d="M8.5 15.5a5 5 0 0 1 0-7m7 0a5 5 0 0 1 0 7M5.6 18.4a9 9 0 0 1 0-12.8m12.8 0a9 9 0 0 1 0 12.8"/>',
+  live: '<rect x="2" y="6" width="14" height="12" rx="3"/><path d="m16 10 6-3v10l-6-3"/><circle cx="7" cy="12" r="1.5"/>',
+  game: '<rect x="2" y="7" width="20" height="11" rx="5"/><path d="M7 10.5v4M5 12.5h4"/><circle cx="16" cy="11" r="1"/><circle cx="18" cy="14" r="1"/>',
+  wand: '<path d="m4 20 11-11M14 4v3M19 9h-3M17.5 5.5l-2 2M10 4l.5 1.5M20 14l-1.5-.5"/><path d="m13 8 3 3"/>',
+  scissors: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M8.2 7.8 20 18M8.2 16.2 20 6"/>',
+  hand: '<path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V11m0-6.5a1.5 1.5 0 0 1 3 0V11m0-5a1.5 1.5 0 0 1 3 0v7.5a7 7 0 0 1-7 7h-.6a6 6 0 0 1-4.7-2.3L2.5 15a1.6 1.6 0 0 1 2.5-2l3 2.5"/>',
   home: '<path d="M3 11 12 4l9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>', explore: '<circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/>',
   video: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9 5 3-5 3z"/>', shop: '<path d="M5 8h14l-1 12H6z"/><path d="M9 8a3 3 0 0 1 6 0"/>',
   comm: '<circle cx="8" cy="9" r="3"/><circle cx="16" cy="9" r="3"/><path d="M2 20c0-3.3 2.7-6 6-6 1.6 0 3 .6 4 1.6A5.6 5.6 0 0 1 16 14c3.3 0 6 2.7 6 6"/>',
@@ -181,7 +188,7 @@ function pollHtml(p) {
   return '<div class="poll">' + p.poll.options.map((o, i) => { const pc = total ? Math.round(p.poll.counts[i] * 100 / total) : 0; return '<button type="button" data-act="vote" data-id="' + p.id + '" data-i="' + i + '" class="' + (p.poll.mine === i ? 'mine' : '') + '">' + (voted ? '<i style="width:' + pc + '%"></i>' : '') + '<span>' + esc(o) + '</span>' + (voted ? '<span>' + pc + '%</span>' : '') + '</button>'; }).join('') + '<small class="dim">' + total + ' vote' + (total === 1 ? '' : 's') + '</small></div>';
 }
 function inner(p) {
-  return '<div class="post-h">' + '<a href="' + prof(p.author) + '">' + avatar(p.author) + '</a><div class="t"><a href="' + prof(p.author) + '">' + nameLine(p.author) + '</a>' +
+  return '<div class="post-h">' + '<a href="' + prof(p.author) + '">' + avatar(p.author) + '</a><div class="t"><a href="' + prof(p.author) + '">' + nameLine(p.author) + '</a>' + (p.collabs?.length ? ' <span class="collab-with">and ' + p.collabs.map(u => '<a href="' + prof(u) + '"><b>' + esc(u.name) + '</b></a>').join(' and ') + '</span>' : '') +
     '<small>' + (p.author?.handle ? '@' + esc(p.author.handle) + ' · ' : '') + '<a href="' + B + '/post/' + p.id + '">' + (p.scheduled ? 'Scheduled ' : '') + ago(p.at) + '</a>' + (p.edited ? ' · edited' : '') + (p.visibility === 'crew' ? ' · Crew only' : '') + (p.community ? ' · in <a href="' + B + '/c/' + esc(p.community.slug) + '">' + esc(p.community.name) + '</a>' : '') + '</small></div>' +
     '</div>' + (p.body ? '<p class="post-body">' + linkify(p.body) + '</p>' : '') + mediaHtml(p) + pollHtml(p) +
     (p.products.length ? '<div class="shopstrip">' + p.products.map(x => '<a href="' + B + '/product/' + x.id + '">' + (x.image ? '<img src="' + esc(x.image) + '" alt="">' : '') + '<span><b>' + esc(x.name) + '</b><small>' + money(x.price) + '</small></span></a>').join('') + '</div>' : '');
@@ -231,9 +238,10 @@ export async function composer({ community = null, quote = null, edit = null, pr
     '<div class="thumbs" data-thumbs></div><div class="uprow" data-up></div><div data-pollbox></div>' +
     (myProducts.length ? '<details><summary class="dim" style="cursor:pointer">Tag products (' + myProducts.length + ')</summary><div class="chips" style="margin-top:8px">' + myProducts.map(p => '<button type="button" class="chip' + (products.includes(p.id) ? ' on' : '') + '" data-prod="' + p.id + '">' + esc(p.name) + '</button>').join('') + '</div></details>' : '') +
     (myComms.length && !quote && !edit ? '<label class="f">Post in<select class="inp" name="comm"><option value="">My profile</option>' + myComms.map(c => '<option value="' + esc(c.slug) + '"' + (community === c.slug ? ' selected' : '') + '>' + esc(c.name) + '</option>').join('') + '</select></label>' : '') +
+    (!quote && !community ? '<label class="f">Collab with<small>Invite up to 3 people. Once they accept, the post shows on their profile too, with both names.</small><input class="inp" name="collabs" data-mic data-nomic autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="@handle, @handle" value="' + esc((edit?.collabs || []).map(u => '@' + u.handle).join(', ')) + '"></label>' : '') +
     (pro ? '<label class="f">Schedule<small>Leave empty to post now. Post Roulette publishes it at this time.</small><input class="inp" type="datetime-local" name="when"></label>' : '') +
     (!me.minor ? '<label class="check"><input type="checkbox" name="sens"' + (edit?.sensitive ? ' checked' : '') + '><span>Mark as sensitive (blurred until someone taps to view)</span></label>' : '') +
-    '<div class="compose-acts" style="margin:0">' + (quote ? '' : '<button type="button" data-add="media">' + icon('image') + 'Photo / video</button><button type="button" data-add="audio">' + icon('music') + 'Music / sound</button><button type="button" data-add="poll">' + icon('poll') + 'Poll</button>') + '</div>' +
+    '<div class="compose-acts" style="margin:0">' + (quote ? '' : '<button type="button" data-add="media">' + icon('image') + 'Photo / video</button><button type="button" data-add="audio">' + icon('music') + 'Music / sound</button><button type="button" data-add="poll">' + icon('poll') + 'Poll</button><button type="button" data-add="studio">' + icon('wand') + 'Studio</button><button type="button" data-add="spin">' + icon('loop') + 'Spin</button>') + '</div>' +
     '<div class="row">' + (pro && !quote ? '<button type="button" class="btn ghost" data-draft>Save draft</button>' : '') + '<button type="button" class="btn grow" data-post>' + (edit ? 'Save' : 'Post') + '</button></div>', { label: 'Create a post' });
   const thumbs = () => { s.querySelector('[data-thumbs]').innerHTML = media.map((m, i) => '<div class="th">' + (m.kind === 'video' ? '<video src="' + esc(m.url) + '" muted preload="metadata"></video>' : m.kind === 'audio' ? '<span style="display:grid;place-items:center;height:100%;color:var(--gold)">' + icon('music') + '</span>' : '<img src="' + esc(m.url) + '" alt="">') + '<button type="button" data-rm="' + i + '" aria-label="Remove">' + icon('x') + '</button></div>').join(''); };
   const pollBox = () => { s.querySelector('[data-pollbox]').innerHTML = poll ? '<div class="card" style="padding:12px;display:flex;flex-direction:column;gap:8px"><b>Poll</b>' + poll.map((o, i) => '<input class="inp" data-opt="' + i + '" maxlength="80" placeholder="Choice ' + (i + 1) + '" value="' + esc(o) + '">').join('') + '<div class="row">' + (poll.length < 4 ? '<button type="button" class="btn sm ghost" data-addopt>Add choice</button>' : '') + '<button type="button" class="btn sm ghost" data-rmpoll>Remove poll</button></div></div>' : ''; };
@@ -256,6 +264,8 @@ export async function composer({ community = null, quote = null, edit = null, pr
   s.querySelector('[name=tpl]')?.addEventListener('change', e => { const t = templates.find(x => x.id === e.target.value); if (t) s.querySelector('[name=body]').value = t.body; });
   s.addEventListener('click', async e => {
     const t = e.target.closest('button'); if (!t) return;
+    if (t.dataset.add === 'studio') { const keys = media.filter(x => x.kind === 'image' || x.kind === 'video').map(x => x.key).join(','); s.remove(); location.href = '/loopcrew/studio/?' + new URLSearchParams({ for: loop ? 'reel' : 'post', ...(edit ? { post: edit.id } : keys ? { media: keys } : {}), back: location.pathname }); return; }
+    if (t.dataset.add === 'spin') { s.remove(); import('./lc-create.js').then(m => m.spinSheet()); return; }
     if (t.dataset.add === 'media') upload(await pickFile('image/*,video/*,.heic,.heif', true));
     if (t.dataset.add === 'audio') upload(await pickFile('audio/*', false), 'audio');
     if (t.dataset.add === 'poll') { poll = poll || ['', '']; pollBox(); }
@@ -265,7 +275,7 @@ export async function composer({ community = null, quote = null, edit = null, pr
     if (t.dataset.prod) { const id = t.dataset.prod; products = products.includes(id) ? products.filter(x => x !== id) : [...products, id]; t.classList.toggle('on'); }
     if (t.dataset.post != null || t.dataset.draft != null) {
       const when = s.querySelector('[name=when]')?.value;
-      const body = { body: s.querySelector('[name=body]').value, media: media.map(m => m.key), poll: poll ? { options: poll.filter(x => x.trim()) } : null, products, visibility: s.querySelector('[name=vis]').value,
+      const cf = s.querySelector('[name=collabs]'); const body = { ...(cf ? { collabs: cf.value.split(/[\s,]+/).map(x => x.replace(/^@/, '')).filter(Boolean) } : {}), body: s.querySelector('[name=body]').value, media: media.map(m => m.key), poll: poll ? { options: poll.filter(x => x.trim()) } : null, products, visibility: s.querySelector('[name=vis]').value,
         sensitive: !!s.querySelector('[name=sens]')?.checked, community: s.querySelector('[name=comm]')?.value || community || null, repostOf: quote?.id || null,
         status: t.dataset.draft != null ? 'draft' : 'published', publishAt: when ? Math.floor(new Date(when).getTime() / 1000) : null };
       if (s.querySelector('[data-up] .upbar')) return toast('Wait for your uploads to finish.');
