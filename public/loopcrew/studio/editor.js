@@ -671,7 +671,7 @@ function exportHTML() {
   <video class="export-video" id="exPreview" controls playsinline hidden></video>
   <div class="btn-row" id="exDone" hidden><a class="btn primary" id="exDownload" download>Download</a><button class="btn ghost" id="exShare">Share</button></div>
   <div class="lc-send" id="lcSend" hidden></div>
-  <p class="note">${LC.signedIn ? 'Export, then send it straight to Loop Crew, or download it for anywhere else.' : 'Posting stays in your hands: download or share, then upload with your caption.'}</p>`;
+  <p class="note">${SQ.on ? 'Export a photo, then tap Add to my Schedule Q post. It goes right onto that day.' : LC.signedIn ? 'Export, then send it straight to Loop Crew, or download it for anywhere else.' : 'Posting stays in your hands: download or share, then upload with your caption.'}</p>`;
 }
 let exportUrl = null;
 function showResult(blob, name) {
@@ -685,7 +685,7 @@ function showResult(blob, name) {
     $('exShare').hidden = false; $('exShare').onclick = () => { $('exStatus').textContent = 'Opening share…'; sendToApp(blob, name, 'share'); };
     return;
   }
-  LC.offer(blob, name);
+  if (SQ.on) SQ.offer(blob); else LC.offer(blob, name);
   $('exShare').hidden = !(navigator.canShare && navigator.canShare({ files: [file] }));
   $('exShare').onclick = () => navigator.share({ files: [file], title: 'Post Roulette' }).catch(() => {});
 }
@@ -808,6 +808,21 @@ async function lcFetchFile(url, i) {
   return new File([b], 'loopcrew-' + (i + 1) + '.' + ext, { type: b.type });
 }
 var LC = { signedIn: false, me: null, params: new URLSearchParams(location.search) };
+// ---------- Schedule Q bridge ----------
+// /loopcrew/studio/?sq=YYYY-MM-DD[&sqe=evt_…]: design a planned post, then attach it back to that day in Schedule Q.
+var SQ = { day: /^\d{4}-\d{2}-\d{2}$/.test(LC.params.get('sq') || '') ? LC.params.get('sq') : '', event: /^evt_[a-f0-9]{20}$/.test(LC.params.get('sqe') || '') ? LC.params.get('sqe') : '' };
+SQ.on = !!SQ.day;
+SQ.offer = blob => {
+  const box = $('lcSend'); if (!box) return; box.hidden = false;
+  if (!blob.type.startsWith('image/')) { box.innerHTML = '<p class="note">Videos are saved to your device: tap Download, then post it from your phone on the day. Your plan stays in Schedule Q. Want it on your calendar day too? Export a photo (a cover) and add that.</p>'; return; }
+  box.innerHTML = '<div class="btn-row"><button class="btn primary" data-sq>Add to my Schedule Q post</button></div>';
+  box.onclick = e => { if (!e.target.closest('[data-sq]')) return;
+    const fr = new FileReader(); fr.onload = () => {
+      const caption = (post.layers || []).filter(l => l.kind === 'text' && l.edited).map(l => l.text).join(' ').slice(0, 300);
+      try { sessionStorage.setItem('sq-studio', JSON.stringify({ day: SQ.day, event: SQ.event, image: fr.result, caption })); } catch { $('exStatus').textContent = 'That design is too big to carry over. Download it instead.'; return; }
+      location.href = '/schedule-q/?studio=1';
+    }; fr.readAsDataURL(blob); };
+};
 LC.for = ['post', 'story', 'reel'].includes(LC.params.get('for')) ? LC.params.get('for') : 'post';
 LC.offer = (blob, name) => {
   const box = $('lcSend'); if (!box || !LC.signedIn) return;
@@ -842,7 +857,7 @@ LC.sounds = async box => {
 };
 (async () => {
   const back = document.querySelector('.bar a.icon-btn');
-  const backTo = LC.params.get('back'); if (back) { back.href = backTo && /^\/loopcrew(\/|$)/.test(backTo) ? backTo : '/loopcrew'; back.setAttribute('aria-label', 'Back to Loop Crew'); }
+  const backTo = LC.params.get('back'); if (back) { if (SQ.on) { back.href = '/schedule-q/'; back.setAttribute('aria-label', 'Back to Schedule Q'); } else { back.href = backTo && /^\/loopcrew(\/|$)/.test(backTo) ? backTo : '/loopcrew'; back.setAttribute('aria-label', 'Back to Loop Crew'); } }
   try { const r = await (await fetch('/api/lc/me', { credentials: 'same-origin' })).json(); LC.me = r.user; LC.signedIn = !!(r.user && !r.user.needsSetup); } catch { /* works offline too */ }
   let urls = [];
   if (LC.params.get('post')) { try { const d = await (await fetch('/api/lc/posts/' + encodeURIComponent(LC.params.get('post')), { credentials: 'same-origin' })).json(); urls = (d.post?.media || []).filter(m => m.type === 'image' || m.type === 'video').map(m => m.url); } catch { toast('That post could not open here.'); } }
